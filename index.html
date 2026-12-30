@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stream check-ins</title>
+<style>
+  :root { color-scheme:dark; --bg:#0e0e10; --card:#18181b; --raised:#1f1f23; --line:#2f2f35; --text:#efeff1; --dim:#adadb8; --accent:#9146ff; --accent-dark:#772ce8; --accent-light:#bf94ff; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 Inter,Roobert,"Helvetica Neue",system-ui,sans-serif }
+  header { background:linear-gradient(120deg,#5c16c5,var(--accent) 60%,#a970ff); padding:28px 16px }
+  header > div { max-width:960px; margin:0 auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px }
+  main { max-width:960px; margin:0 auto; padding:8px 16px 40px }
+  h1 { margin:0; font-size:30px; font-weight:800; letter-spacing:-.02em } h2 { font-size:16px; font-weight:700; margin:0 0 12px; color:var(--accent-light) }
+  header .dim { color:#f0e6ff }
+  .dim { color:var(--dim) }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 }
+  .btn { background:#2f2f35; color:var(--text); border:0; border-radius:6px; padding:9px 16px; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; transition:background .15s }
+  .btn:hover { background:#3d3d45 }
+  .primary { background:var(--accent) } .primary:hover { background:var(--accent-dark) }
+  .danger { background:#c62828; margin-left:auto } .danger:hover { background:#a91f1f }
+  .ok, .ok:hover { background:#00843d; cursor:default }
+  .btn:focus-visible, input:focus-visible { outline:2px solid var(--accent-light); outline-offset:2px }
+  .pill { display:inline-block; background:rgba(0,0,0,.45); border-radius:999px; padding:6px 16px; font-weight:700; text-transform:uppercase; font-size:13px; letter-spacing:.06em }
+  .pill.on { background:#eb0400 }
+  .pill.on::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:#fff }
+  a:not(.btn) { color:var(--accent-light) }
+  [hidden] { display:none !important }
+  #gate { text-align:center; background:var(--card); border-radius:10px; padding:40px 16px; font-size:17px }
+  #first { margin:0 0 16px; padding:14px 16px; background:linear-gradient(90deg,rgba(145,70,255,.28),var(--card)); border-left:4px solid var(--accent); border-radius:6px; font-weight:700 }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)) }
+  section { background:var(--card); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:10px; padding:16px }
+  table { width:100%; border-collapse:collapse } td,th { text-align:left; padding:8px; border-bottom:1px solid var(--line) }
+  td+td,th+th { text-align:right } th { color:var(--dim); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em }
+  tr:not(:first-child):hover { background:var(--raised) }
+  #all tr:nth-child(n+2) td:first-child { font-weight:700 }
+  #all tr:nth-child(2) td:first-child { color:#ffd166 }
+  #all tr:nth-child(3) td:first-child { color:#d7dbe0 }
+  #all tr:nth-child(4) td:first-child { color:#e39a63 }
+  input[type=text] { width:100%; background:var(--bg); color:var(--text); border:2px solid var(--line); border-radius:6px; padding:8px 10px; font:inherit; margin-top:4px }
+  input[type=text]:focus { border-color:var(--accent); outline:none }
+  form { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); align-items:end }
+  form .btn { justify-self:start }
+  .wide { grid-column:1/-1; margin:0 }
+  .full { margin-top:16px }
+  #warn { border-color:#b8860b; margin-top:16px }
+</style>
+<header>
+  <div>
+    <div>
+      <h1>Stream check-ins</h1>
+      <div id="status" class="dim">Loading</div>
+    </div>
+    <span id="live" class="pill" data-app hidden></span>
+  </div>
+</header>
+<main>
+  <section id="warn" hidden></section>
+  <div class="bar">
+    <a class="btn primary" id="connect" href="/auth/login">Connect Twitch</a>
+    <a class="btn" data-app hidden href="/admin/export">Download backup</a>
+    <button class="btn" data-app hidden id="up">Upload backup</button>
+    <button class="btn danger" data-app hidden id="reset">Reset</button>
+    <input type="file" id="file" accept=".json" hidden>
+  </div>
+<p id="gate" class="dim" hidden>Connect your Twitch account to use the dashboard.</p>
+  <div data-app hidden>
+  <p id="first"></p>
+  <div class="grid">
+    <section><h2 id="nowTitle">Checked in this stream</h2><table id="now"></table></section>
+    <section><h2>All time</h2><table id="all"></table></section>
+  </div>
+  <section class="full">
+    <h2>Configuration</h2>
+    <form id="settings">
+      <label>Daily check-in reward name<input type="text" name="dailyName" maxlength="45" required></label>
+      <label>First check-in reward name (one winner per stream)<input type="text" name="firstName" maxlength="45" required></label>
+      <label>Leaderboard chat command<input type="text" name="leaderboardCommand" maxlength="25" required></label>
+      <label class="wide">Chat message for a daily check-in<input type="text" name="dailyMessage" maxlength="400" placeholder="{user} checked in, they now have {amount} coins."></label>
+      <label class="wide">Chat message for the first check-in<input type="text" name="firstMessage" maxlength="400" placeholder="{user} was first! They now have {amount} coins."></label>
+      <p class="wide dim">Use {user}, {amount} (streams checked in), {streak} and {firsts}. Leave a message blank to post nothing.</p>
+      <button class="btn primary">Save settings</button>
+      <span id="saved" class="dim" role="status"></span>
+    </form>
+    <p id="chatOff" hidden>The chat command needs one more Twitch permission. <a href="/auth/login">Reconnect Twitch</a></p>
+  </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function table(el, head, rows, empty) {
+  el.replaceChildren();
+  for (const [i, cells] of (rows.length ? [head, ...rows] : [[empty]]).entries()) {
+    const tr = el.insertRow();
+    for (const c of cells) {
+      const cell = document.createElement(i === 0 && rows.length ? "th" : "td");
+      cell.textContent = c;
+      tr.append(cell);
+    }
+  }
+}
+const form = $("settings");
+let editing = false;
+form.oninput = () => { editing = true; $("saved").textContent = ""; };
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  if (!await post("/admin/settings", JSON.stringify(Object.fromEntries(new FormData(form))))) return;
+  editing = false;
+  $("saved").textContent = "Saved";
+  refresh();
+};
+async function refresh() {
+  const s = await (await fetch("/api/state")).json();
+  const backup = !s.backup.enabled ? "GitHub backup off" : s.backup.error ? s.backup.error :
+    s.backup.lastSaved ? "Backed up " + new Date(s.backup.lastSaved).toLocaleTimeString() : "GitHub backup on";
+  $("status").textContent = [s.channel ? "twitch.tv/" + s.channel : "No channel set",
+    s.twitch.connected ? "Twitch connected" : "Twitch not connected", backup].join(" · ");
+  const problem = s.missing.length ? "Missing settings: " + s.missing.join(", ") : s.twitch.error;
+  const ok = s.twitch.authorized;
+  const button = $("connect");
+  button.textContent = ok ? (s.twitch.connected ? "Connected" : "Reconnecting") : "Connect Twitch";
+  button.classList.toggle("ok", ok && s.twitch.connected);
+  button.classList.toggle("primary", !ok);
+  ok ? button.removeAttribute("href") : button.setAttribute("href", "/auth/login");
+  $("gate").hidden = ok;
+  document.querySelectorAll("[data-app]").forEach((el) => { el.hidden = !ok; });
+  $("chatOff").hidden = !(s.twitch.connected && !s.twitch.chat);
+  $("warn").hidden = !problem;
+  $("warn").textContent = problem || "";
+  if (!editing) for (const [key, value] of Object.entries(s.rewards)) form.elements[key].value = value;
+  const now = s.current?.checkins ?? [];
+  const live = s.twitch.live;
+  const stream = live === false ? "last stream" : "this stream";
+  $("live").textContent = live === null ? "Checking stream status" : live ? "Live" : "Offline";
+  $("live").classList.toggle("on", live === true);
+  $("first").textContent = "First in " + stream + ": " + (s.current?.first?.name ?? "not claimed yet");
+  $("nowTitle").textContent = "Checked in " + stream + " (" + now.length + ")";
+  table($("now"), ["Viewer", "Time"], now.map((c) => [c.name, new Date(c.at).toLocaleTimeString()]), "Nobody yet");
+  table($("all"), ["Viewer", "Streams", "Streak", "Firsts"], s.people.map((p) => [p.name, p.total, p.streak, p.firsts]), "No check-ins recorded");
+}
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "x-admin": "1" }, body });
+  if (!res.ok) alert(await res.text());
+  refresh();
+  return res.ok;
+}
+$("reset").onclick = () => confirm("Clear all check-ins, totals and streaks? Settings are kept. Download a backup first if you may want them back.") && post("/admin/reset");
+$("up").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (f && confirm("Replace all attendance data with " + f.name + "?")) await post("/admin/import", await f.text());
+  e.target.value = "";
+};
+refresh();
+setInterval(refresh, 5000);
+</script>
+</html>
